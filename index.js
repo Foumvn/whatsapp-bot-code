@@ -6,6 +6,8 @@ const { Boom } = require('@hapi/boom');
 const P = require('pino');
 const readline = require('readline');
 const axios = require('axios');
+const fs = require('fs');
+const path = require('path');
 
 // Configuration
 const MISTRAL_API_KEY = 'LdHmWp1zphUfEVoJNq1GKhLqMQlirWjy';
@@ -40,6 +42,41 @@ async function getMistralResponse(userMessage) {
     } catch (error) {
         console.error('❌ Erreur Mistral API:', error.response ? error.response.data : error.message);
         return "Désolé, je rencontre une petite difficulté technique pour réfléchir à votre demande. Pouvez-vous répéter ?";
+    }
+}
+
+/**
+ * Fonction pour archiver les messages
+ */
+function archiveMessage(jid, role, text) {
+    try {
+        const archivesDir = path.join(__dirname, 'archives');
+        if (!fs.existsSync(archivesDir)) {
+            fs.mkdirSync(archivesDir);
+        }
+
+        const fileName = `${jid.split('@')[0]}.json`;
+        const filePath = path.join(archivesDir, fileName);
+
+        let history = [];
+        if (fs.existsSync(filePath)) {
+            const data = fs.readFileSync(filePath, 'utf8');
+            try {
+                history = JSON.parse(data);
+            } catch (e) {
+                history = [];
+            }
+        }
+
+        history.push({
+            timestamp: new Date().toISOString(),
+            role: role, // 'user' ou 'bot'
+            content: text
+        });
+
+        fs.writeFileSync(filePath, JSON.stringify(history, null, 2), 'utf8');
+    } catch (error) {
+        console.error('❌ Erreur lors de l\'archivage:', error.message);
     }
 }
 
@@ -219,6 +256,9 @@ async function startBot(savedNumber = null) {
 
             console.log(`\n📩 Message de ${senderJid}: "${messageContent}"`);
 
+            // --- ARCHIVAGE DU MESSAGE ENTRANT ---
+            archiveMessage(senderJid, 'user', messageContent);
+
             // --- RÉPONSE AUTOMATIQUE (Si activée) ---
             if (isAiActive) {
                 // Simuler une frappe
@@ -226,6 +266,9 @@ async function startBot(savedNumber = null) {
 
                 // Obtenir la réponse de Mistral
                 const replyText = await getMistralResponse(messageContent);
+
+                // --- ARCHIVAGE DE LA RÉPONSE DU BOT ---
+                archiveMessage(senderJid, 'bot', replyText);
 
                 // Arrêter de simuler la frappe et envoyer
                 await sock.sendPresenceUpdate('paused', senderJid);
